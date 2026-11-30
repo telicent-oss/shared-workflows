@@ -21,10 +21,18 @@ on:
   workflow_run:
     workflows: ["Test feature branch", "Vulnerability Scanning"] # every CI workflow on Dependabot PRs
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Dependabot PR number to re-check for merging
+        type: number
+        required: true
 
 jobs:
   automerge:
     uses: telicent-oss/shared-workflows/.github/workflows/dependabot-automerge.yml@main
+    with:
+      pr: ${{ inputs.pr }}
     permissions:
       actions: read
       contents: read
@@ -33,6 +41,8 @@ jobs:
       MERGEBOT_CLIENT_ID: ${{ secrets.MERGEBOT_CLIENT_ID }}
       MERGEBOT_PRIVATE_KEY: ${{ secrets.MERGEBOT_PRIVATE_KEY }}
 ```
+
+The merge is only attempted when a CI run finishes, so a PR whose CI passed before it had the `automerge` label (e.g. the labelling run failed and was re-run late) won't merge by itself. Run the workflow manually with the PR number to re-check it without rebuilding: `gh workflow run <caller workflow> -f pr=<number>`. The same checks apply, so the PR still needs the label and green runs on its head.
 
 The `MERGEBOT_*` secrets must be in both the Actions and Dependabot secret stores. Inputs `vulnerability-workflow`, `vulnerability-job-prefix` and `trivy-report-artifact` default to the names used in telicent-apps' `vulnerability-scanning.yml`.
 

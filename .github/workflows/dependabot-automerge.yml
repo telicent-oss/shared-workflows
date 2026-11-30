@@ -2,7 +2,8 @@ name: Dependabot auto-merge
 
 # Merges Dependabot minor/patch PRs once every workflow run on the PR head has
 # passed. Call it from a workflow triggered on both `pull_request` and
-# `workflow_run` (listing every CI workflow that runs on Dependabot PRs).
+# `workflow_run` (listing every CI workflow that runs on Dependabot PRs), and
+# optionally `workflow_dispatch` passing a PR number as the `pr` input.
 # Two halves, because the information they need arrives separately:
 #
 #   label  (pull_request)  fetch-metadata only works on Dependabot's own PR
@@ -12,7 +13,9 @@ name: Dependabot auto-merge
 #   merge  (workflow_run)  fires as each CI workflow finishes; whichever
 #                          finishes last sees everything green and merges. It
 #                          skips any branch that someone other than Dependabot
-#                          or the mergebot has pushed to.
+#                          or the mergebot has pushed to. A dispatch with `pr`
+#                          runs the same check on demand, e.g. when the label
+#                          was added after CI had already finished.
 #
 # The vulnerability scan fails on any HIGH/CRITICAL in the tree, including ones
 # already on the default branch that this PR doesn't touch. So a failed scan
@@ -30,6 +33,10 @@ name: Dependabot auto-merge
 on:
   workflow_call:
     inputs:
+      pr:
+        description: PR number to re-check for merging, for callers triggered by workflow_dispatch.
+        type: string
+        default: ""
       vulnerability-workflow:
         description: Name of the vulnerability scanning workflow whose failure is tolerated if the PR adds no new HIGH/CRITICAL findings.
         type: string
@@ -52,7 +59,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: dependabot-automerge-${{ github.head_ref || github.event.workflow_run.head_branch }}
+  group: dependabot-automerge-${{ github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number || inputs.pr || github.event.workflow_run.head_branch }}
   cancel-in-progress: false
 
 jobs:
@@ -86,10 +93,11 @@ jobs:
 
   merge:
     if: >-
-      github.event_name == 'workflow_run' &&
-      (github.event.workflow_run.conclusion == 'success' ||
-       github.event.workflow_run.name == inputs.vulnerability-workflow) &&
-      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      (github.event_name == 'workflow_run' &&
+       (github.event.workflow_run.conclusion == 'success' ||
+        github.event.workflow_run.name == inputs.vulnerability-workflow) &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.pr != '')
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -101,13 +109,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_REF: ${{ inputs.pr || github.event.workflow_run.head_branch }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
           SELF: ${{ github.workflow }}
           VULN_WORKFLOW: ${{ inputs.vulnerability-workflow }}
         run: |
           set -o pipefail
-          pr=$(gh pr view "$BRANCH" --repo "$REPO" --json number,state,headRefOid,author,labels)
+          pr=$(gh pr view "$PR_REF" --repo "$REPO" --json number,state,headRefName,headRefOid,author,labels)
 
           if [ "$(jq -r '.state' <<<"$pr")" != "OPEN" ] ||
              [ "$(jq -r '.author.login' <<<"$pr")" != "app/dependabot" ] ||
@@ -116,16 +124,19 @@ jobs:
             exit 0
           fi
 
+          branch=$(jq -r '.headRefName' <<<"$pr")
+          sha=$(jq -r '.headRefOid' <<<"$pr")
+
           # A later push (e.g. a lockfile sync) makes this run stale; the
           # runs on the new head will trigger this workflow again.
-          if [ "$(jq -r '.headRefOid' <<<"$pr")" != "$SHA" ]; then
-            echo "Run is for $SHA but the PR head has moved - skipping."
+          if [ -n "$RUN_SHA" ] && [ "$sha" != "$RUN_SHA" ]; then
+            echo "Run is for $RUN_SHA but the PR head has moved - skipping."
             exit 0
           fi
 
           # The admin merge skips code-owner review, so only merge what the bots
           # pushed. Pushers, not commit authors: anyone can set a git author.
-          others=$(gh api "repos/$REPO/activity?ref=refs/heads/$BRANCH" --paginate \
+          others=$(gh api "repos/$REPO/activity?ref=refs/heads/$branch" --paginate \
             --jq '.[].actor.login | select(. != "dependabot[bot]" and . != "telicent-mergebot[bot]")' |
             sort -u | paste -sd, -)
           if [ -n "$others" ]; then
@@ -133,7 +144,7 @@ jobs:
             exit 0
           fi
 
-          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&per_page=100" \
+          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&per_page=100" \
             --jq "[.workflow_runs[] | select(.name != \"$SELF\")]")
           pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
           failures=$(jq '[.[] | select(.status == "completed" and
@@ -149,8 +160,11 @@ jobs:
             exit 0
           fi
 
-          echo "number=$(jq -r '.number' <<<"$pr")" >> "$GITHUB_OUTPUT"
-          echo "vuln-runs=$(jq -r '[.[].id] | join(" ")' <<<"$failures")" >> "$GITHUB_OUTPUT"
+          {
+            echo "number=$(jq -r '.number' <<<"$pr")"
+            echo "sha=$sha"
+            echo "vuln-runs=$(jq -r '[.[].id] | join(" ")' <<<"$failures")"
+          } >> "$GITHUB_OUTPUT"
 
       # Each scan job uploads its report before failing, so a missing report
       # means the job broke for some other reason and the PR is left alone.
@@ -229,5 +243,5 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           PR: ${{ steps.gate.outputs.number }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ steps.gate.outputs.sha }}
         run: gh pr merge "$PR" --repo "$REPO" --squash --admin --match-head-commit "$SHA"
