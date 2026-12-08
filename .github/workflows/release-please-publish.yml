@@ -182,10 +182,20 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      # The chart version is read from the open release-please pull request.
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(inputs.chart-matrix) }}
     steps:
+      # <next version>-RC.<commits since the last release>: semver orders RC.9 below
+      # RC.10, so the newest build is always the highest version, which a commit sha
+      # suffix cannot give. appVersion still names the image built from this commit.
+      - name: Get the version to use for the ECR chart
+        id: release-candidate
+        uses: telicent-oss/shared-workflows/.github/actions/release-candidate-version@main
+        with:
+          manifest-file: ${{ inputs.release-please-manifest-file }}
       - name: Package and push Helm chart to ECR
         uses: telicent-oss/shared-workflows/.github/actions/push-helm-chart@main
         with:
@@ -193,7 +203,7 @@ jobs:
           app-name-prefix: ""
           chart: ${{ matrix.chart }}
           registry: aws
-          version: ${{ needs.prepare.outputs.version }}-${{ needs.dev-publish.outputs.sha-image-tag }}
+          version: ${{ steps.release-candidate.outputs.version }}
           appVersion: ${{ needs.dev-publish.outputs.sha-image-tag }}
           replace-chart-versions: true
 
