@@ -28,6 +28,10 @@ inputs:
     required: false
     default: "false"
     description: Whether to fail the scan if unfixed vulnerabilities are found.
+  fail-on-high-critical:
+    required: false
+    default: "true"
+    description: Whether HIGH and CRITICAL vulnerabilities should fail the action.
   remote-vex:
     required: false
     description: |
@@ -127,6 +131,7 @@ runs:
         scan-ref: ${{ inputs.image-ref }}
         uses-java: ${{ inputs.uses-java }}
         allow-unfixed: ${{ inputs.fail-on-unfixed == 'false' }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
         remote-vex: |
           ${{ steps.attestation.outputs.found != 'true' && 'telicent-oss/telicent-base-images' || '' }}
           ${{ steps.attestation.outputs.found != 'true' && inputs.remote-vex || '' }}
