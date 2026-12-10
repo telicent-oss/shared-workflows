@@ -219,6 +219,72 @@ jobs:
       MAIN_BRANCH: ${{ inputs.MAIN_BRANCH }}
     secrets: inherit
 
+  # Runs a SonarQube code quality scan in parallel with the build job so code quality issues fail fast, rather than reporting after long-running tests.
+  code-quality:
+    needs:
+      - cache-dependencies
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out Git repository
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 0
+
+      - name: Check whether any Java code changed
+        id: java-changes
+        uses: rvesse/detect-changes-action@v1
+        with:
+          base: ${{ inputs.MAIN_BRANCH }}
+          pattern: src/|pom.xml
+          flags: -E
+          output-on-base: true
+          summary: false
+          notices: false
+
+      - name: Check whether SonarQube is Configured
+        id: sq-check
+        # Don't run SonarQube for Dependabot PRs, these PRs only bump dependencies which inherently cannot change code quality in any way
+        if: ${{ github.actor != 'dependabot[bot]' }}
+        run: |
+          if [ -n "$SONAR_HOST_URL" ] && [ -n "$SONAR_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Install Java and Maven
+        if: ${{ steps.sq-check.outputs.enabled == 'true' && steps.java-changes.outputs.changed == 'true' }}
+        uses: actions/setup-java@v6.3.0
+        with:
+          java-version: ${{ inputs.JAVA_VERSION }}
+          distribution: ${{ inputs.JDK }}
+          cache: maven
+          mvn-mirrors: |
+            central:https://repo.maven.apache.org/maven2:jboss-public-repository-group
+
+      - name: Sonarqube code quality check (no coverage)
+        id: code-quality
+        if: ${{ steps.sq-check.outputs.enabled == 'true' && steps.java-changes.outputs.changed == 'true' }}
+        uses: telicent-oss/shared-workflows/.github/actions/mvn-sast-scanning@main
+        with:
+          sonar-host-url: ${{ secrets.SONAR_HOST_URL }}
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          # Fresh job so nothing is compiled yet, the action does a package with -DskipTests first
+          compile: 'true'
+          maven-args: ${{ inputs.MAVEN_ARGS }} -Dsonar.coverage.exclusions=**/*
+          maven-profiles: ${{ inputs.DOCKER_PROFILE }}
+          fail-on-quality-gate: ${{ inputs.SONAR_QUALITY_GATE }}
+
+      - name: Publish SonarQube Dashboard Link
+        if: ${{ !cancelled() && steps.code-quality.outputs.dashboard-url != '' }}
+        run: |
+          echo "### [SonarQube dashboard](${{ steps.code-quality.outputs.dashboard-url }})" >> "$GITHUB_STEP_SUMMARY"
+
   build:
     needs: 
       - cache-dependencies
@@ -370,7 +436,9 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      - name: Sonarqube code quality check
+      # Code quality alone is already checked early by the code-quality job, this scan adds the coverage data
+      # gathered by the tests and is the final analysis for this commit
+      - name: Sonarqube code quality and coverage check
         id: code-quality
         if: ${{ steps.sq-check.outputs.enabled == 'true' && steps.java-changes.outputs.changed == 'true' }}
         uses: telicent-oss/shared-workflows/.github/actions/mvn-sast-scanning@main
