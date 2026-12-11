@@ -436,8 +436,7 @@ jobs:
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      # Code quality alone is already checked early by the code-quality job, this scan adds the coverage data
-      # gathered by the tests and is the final analysis for this commit
+      # Code quality on its own is already checked earlier by the code-quality job, this scan adds the coverage data gathered by the tests
       - name: Sonarqube code quality and coverage check
         id: code-quality
         if: ${{ steps.sq-check.outputs.enabled == 'true' && steps.java-changes.outputs.changed == 'true' }}
