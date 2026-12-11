@@ -276,7 +276,7 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           # Fresh job so nothing is compiled yet, the action does a package with -DskipTests first
           compile: 'true'
-          maven-args: ${{ inputs.MAVEN_ARGS }} -Dsonar.coverage.exclusions=**/*
+          maven-args: ${{ inputs.MAVEN_ARGS }}
           maven-profiles: ${{ inputs.DOCKER_PROFILE }}
           fail-on-quality-gate: ${{ inputs.SONAR_QUALITY_GATE }}
 
