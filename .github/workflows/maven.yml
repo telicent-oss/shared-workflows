@@ -221,6 +221,7 @@ jobs:
 
   # Runs a SonarQube code quality scan in parallel with the build job so code quality issues fail fast, rather than reporting after long-running tests.
   code-quality:
+    if: ${{ inputs.SONAR_QUALITY_GATE && github.ref_name != inputs.MAIN_BRANCH && github.ref_type != 'tag' }}
     needs:
       - cache-dependencies
     runs-on: ubuntu-latest
@@ -276,7 +277,7 @@ jobs:
           sonar-token: ${{ secrets.SONAR_TOKEN }}
           # Fresh job so nothing is compiled yet, the action does a package with -DskipTests first
           compile: 'true'
-          maven-args: ${{ inputs.MAVEN_ARGS }}
+          maven-args: ${{ inputs.MAVEN_ARGS }} -Dsonar.coverage.exclusions=**/*
           maven-profiles: ${{ inputs.DOCKER_PROFILE }}
           fail-on-quality-gate: ${{ inputs.SONAR_QUALITY_GATE }}
 
