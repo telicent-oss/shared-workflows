@@ -229,6 +229,10 @@ inputs:
       to filter out vulnerabilities that have been assessed as to not apply to our software products.
       Note that telicent-oss/telicent-base-images is always included by default so this is only needed if the image
       being built relies on other images/libraries for which VEX statements are required.
+  fail-on-high-critical:
+    required: false
+    default: "true"
+    description: Whether HIGH and CRITICAL vulnerabilities should fail the action.
 
   # Build secrets
   font-awesome-key:
@@ -568,6 +572,7 @@ runs:
         quay-token: ${{ inputs.quay-token }}
         scan-name: ${{ inputs.app-name-prefix }}${{ inputs.app-name }}${{ inputs.image-suffix }}-${{ inputs.dockerfile }}
         fail-on-unfixed: ${{ inputs.fail-on-unfixed }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
         remote-vex: ${{ inputs.remote-vex }}
         trivy-ignores: ${{ inputs.trivy-ignores != '' && format('{0}/{1}', inputs.package-directory, inputs.trivy-ignores) || '' }}
         uses-java: ${{ inputs.uses-maven }}
@@ -587,6 +592,7 @@ runs:
         role-to-assume: ${{ inputs.role-to-assume }}
         scan-name: ${{ inputs.app-name-prefix }}${{ inputs.app-name }}${{ inputs.image-suffix }}-${{ inputs.dockerfile }}
         fail-on-unfixed: ${{ inputs.fail-on-unfixed }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
         remote-vex: ${{ inputs.remote-vex }}
 
     - name: SonarQube code health report
