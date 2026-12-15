@@ -74,6 +74,23 @@ inputs:
     default: "false"
     description: Whether to fail the job when the project's SonarQube quality gate is failing. The report is still generated and uploaded first.
 
+  # Image scanning
+  github-token:
+    required: false
+    default: ${{ github.token }}
+    description: GitHub token, used by the Trivy/Grype scan.
+  uses-java:
+    required: false
+    default: "false"
+    description: Whether the image contains Java artifacts (decides which Trivy vulnerability databases are used).
+  fail-on-high-critical:
+    required: false
+    default: "true"
+    description: Whether HIGH and CRITICAL vulnerabilities should block promotion.
+  remote-vex:
+    required: false
+    description: Extra repositories to get VEX statements from (telicent-base-images is always included).
+
 outputs:
   image-digest:
     description: The digest of the image pushed to Quay.io. Empty if image promotion was skipped.
@@ -85,6 +102,36 @@ outputs:
 runs:
   using: composite
   steps:
+    ###
+    # Image scanning
+    #
+    # Runs first so that an image with HIGH/CRITICAL vulnerabilities is never copied to Quay.
+    ###
+    - name: Scan image before promotion
+      if: inputs.image != ''
+      uses: telicent-oss/shared-workflows/.github/actions/trivy-image-scan@main
+      with:
+        image-ref: 098669589541.dkr.ecr.eu-west-2.amazonaws.com/${{ inputs.image }}:${{ inputs.version }}
+        scan-name: ${{ inputs.image }}-promote
+        registry: aws
+        role-to-assume: ${{ inputs.role-to-assume }}
+        github-token: ${{ inputs.github-token }}
+        uses-java: ${{ inputs.uses-java }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
+        remote-vex: ${{ inputs.remote-vex }}
+
+    - name: Grype scan before promotion
+      if: inputs.image != ''
+      uses: telicent-oss/shared-workflows/.github/actions/grype-image-scan@main
+      with:
+        image-ref: 098669589541.dkr.ecr.eu-west-2.amazonaws.com/${{ inputs.image }}:${{ inputs.version }}
+        scan-name: ${{ inputs.image }}-promote
+        registry: aws
+        role-to-assume: ${{ inputs.role-to-assume }}
+        github-token: ${{ inputs.github-token }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
+        remote-vex: ${{ inputs.remote-vex }}
+
     ###
     # Dependency installation steps
     ###
