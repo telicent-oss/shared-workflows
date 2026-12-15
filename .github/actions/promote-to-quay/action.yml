@@ -77,7 +77,8 @@ inputs:
   # Image scanning
   github-token:
     required: false
-    description: GitHub token, used by the Trivy scan.
+    default: ${{ github.token }}
+    description: GitHub token, used by the Trivy/Grype scan.
   uses-java:
     required: false
     default: "false"
@@ -130,7 +131,7 @@ runs:
         github-token: ${{ inputs.github-token }}
         fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
         remote-vex: ${{ inputs.remote-vex }}
-        
+
     ###
     # Dependency installation steps
     ###
