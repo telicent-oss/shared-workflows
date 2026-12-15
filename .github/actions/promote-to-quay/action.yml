@@ -118,6 +118,19 @@ runs:
         uses-java: ${{ inputs.uses-java }}
         fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
         remote-vex: ${{ inputs.remote-vex }}
+
+    - name: Grype scan before promotion
+      if: inputs.image != ''
+      uses: telicent-oss/shared-workflows/.github/actions/grype-image-scan@main
+      with:
+        image-ref: 098669589541.dkr.ecr.eu-west-2.amazonaws.com/${{ inputs.image }}:${{ inputs.version }}
+        scan-name: ${{ inputs.image }}-promote
+        registry: aws
+        role-to-assume: ${{ inputs.role-to-assume }}
+        github-token: ${{ inputs.github-token }}
+        fail-on-high-critical: ${{ inputs.fail-on-high-critical }}
+        remote-vex: ${{ inputs.remote-vex }}
+        
     ###
     # Dependency installation steps
     ###
